@@ -35,6 +35,16 @@ public final class MainActivity extends Activity {
     private String filter = "all", folder = "";
     private int bg, surface, text, muted, accent, line, ink;
     private boolean storageReadable = true;
+    private JSONObject syncState = new JSONObject();
+    private CloudSync.Config syncConfig;
+    private String syncDevice;
+    private boolean syncBusy, foreground, syncPending, destroyed;
+    private int syncEpoch;
+    private String syncStatus = "Senkronizasyon kapalı";
+    private TextView syncLabel;
+    private final android.os.Handler syncHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final java.util.concurrent.ExecutorService syncWorker = java.util.concurrent.Executors.newSingleThreadExecutor();
+    private final Runnable syncTick = () -> { if(foreground) startSync(false); };
 
     private static final class Entry {
         String id = UUID.randomUUID().toString(), name, url, kind, folder, symbol;
@@ -59,13 +69,16 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
         prefs = getSharedPreferences("shortcuts",MODE_PRIVATE);
-        load(); colors();
+        load(); initSync(); colors();
         if(saved!=null){ filter=saved.getString("filter","all"); folder=saved.getString("folder",""); }
         build(); if(saved!=null) search.setText(saved.getString("search",""));
         if(!storageReadable) new AlertDialog.Builder(this).setTitle("Yerel kayıt okunamadı")
                 .setMessage("Mevcut kayıtların üzerine yazılmayacak. Yedekten geri yükleyebilirsin.").setPositiveButton("Tamam",null).show();
         if(saved==null) handle(getIntent(),true);
     }
+    @Override protected void onResume(){super.onResume();foreground=true;queueSync(0);}
+    @Override protected void onPause(){foreground=false;syncHandler.removeCallbacks(syncTick);super.onPause();}
+    @Override protected void onDestroy(){destroyed=true;syncHandler.removeCallbacksAndMessages(null);syncWorker.shutdownNow();super.onDestroy();}
     @Override public void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);out.putString("filter",filter);out.putString("folder",folder);out.putString("search",search.getText().toString());}
     @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);handle(i,false);}
     private void colors(){
@@ -91,7 +104,8 @@ public final class MainActivity extends Activity {
         if(android.os.Build.VERSION.SDK_INT>=35) root.setOnApplyWindowInsetsListener((v,i)->{android.graphics.Insets b=i.getInsets(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout()|android.view.WindowInsets.Type.ime());v.setPadding(dp(18)+b.left,dp(12)+b.top,dp(18)+b.right,dp(10)+b.bottom);return i;});
         setContentView(root);
         LinearLayout head=row();LinearLayout titles=col();titles.addView(label("KİŞİSEL ÇALIŞMA ALANI",11,muted,true));titles.addView(label("GPT Kısayol",30,text,true));weight(head,titles);head.addView(action("+ Ekle",true,()->edit(null,null,null)));add(root,head,-1,-2,14);
-        LinearLayout top=row();weight(top,action("ChatGPT ↗",false,()->launch("https://chatgpt.com/")));top.addView(action("Yedek / Ayarlar",false,this::menu));add(root,top,-1,-2,12);
+        LinearLayout top=row();weight(top,action("ChatGPT ↗",false,()->launch("https://chatgpt.com/")));top.addView(action("Yedek / Ayarlar",false,this::menu));add(root,top,-1,-2,8);
+        syncLabel=label(syncStatus,12,muted,true);syncLabel.setPadding(dp(4),dp(8),dp(4),dp(8));syncLabel.setOnClickListener(v->syncMenu());add(root,syncLabel,-1,-2,8);
         search=new EditText(this);search.setSingleLine(true);search.setTextSize(15);search.setTextColor(text);search.setHintTextColor(muted);search.setHint("Ara: sohbet, proje, klasör…");search.setPadding(dp(15),0,dp(15),0);search.setBackground(shape(surface,14,true));add(root,search,-1,dp(52),10);
         search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int a,int c,int f){} public void onTextChanged(CharSequence s,int a,int b,int c){render();} public void afterTextChanged(Editable e){}});
         HorizontalScrollView hs=new HorizontalScrollView(this);hs.setHorizontalScrollBarEnabled(false);filters=row();hs.addView(filters);add(root,hs,-1,-2,10);
@@ -133,7 +147,7 @@ public final class MainActivity extends Activity {
         l.addView(label("Özel sohbet için normal adresi kullan. Paylaşım bağlantısı oluşturmak gerekmez.",12,muted,false));
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle(old==null?"Yeni kısayol":"Kısayolu düzenle").setView(s).setNegativeButton("Vazgeç",null).setPositiveButton("Kaydet",null).create();dialog.show();dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             String n=name.getText().toString().trim(), u=LinkPolicy.validate(url.getText().toString());if(n.isEmpty()){name.setError("Başlık gir");return;}if(u==null){url.setError("Yalnızca geçerli HTTPS ChatGPT adresi");return;}
-            Entry e=old==null?new Entry():old;e.name=n;e.url=u;e.kind=kind.getSelectedItemPosition()==1?"project":"chat";e.folder=LinkPolicy.normalizeFolder(path.getText().toString());e.symbol=symbol.getText().toString().trim();if(old==null){entries.add(e);filter="all";folder="";search.setText("");}persist();if(old!=null)refreshPin(e);dialog.dismiss();render();});
+            Entry e=old==null?new Entry():old;e.name=n;e.url=u;e.kind=kind.getSelectedItemPosition()==1?"project":"chat";e.folder=LinkPolicy.normalizeFolder(path.getText().toString());e.symbol=symbol.getText().toString().trim();if(!entries.contains(e)){entries.add(e);filter="all";folder="";search.setText("");}persist();if(old!=null)refreshPin(e);dialog.dismiss();render();});
     }
     private boolean open(Entry e){if(launch(e.url)){e.last=System.currentTimeMillis();persist();render();return true;}return false;}
     private boolean launch(String raw){String u=LinkPolicy.validate(raw);if(u==null){toast("Geçersiz bağlantı");return false;}Intent web=new Intent(Intent.ACTION_VIEW,Uri.parse(u));web.addCategory(Intent.CATEGORY_BROWSABLE);try{if(prefs.getBoolean("preferApp",true)){try{startActivity(new Intent(web).setPackage("com.openai.chatgpt"));return true;}catch(ActivityNotFoundException|SecurityException ignored){}}startActivity(web);return true;}catch(ActivityNotFoundException|SecurityException ex){toast("Bağlantıyı açacak uygulama bulunamadı");return false;}}
@@ -154,8 +168,81 @@ public final class MainActivity extends Activity {
     private void handle(Intent i,boolean fresh){if(i==null)return;String a=i.getAction();if(OPEN.equals(a)){String id=i.getStringExtra("id");for(Entry e:entries)if(e.id.equals(id)){if(open(e)&&fresh)finish();return;}toast("Kısayol bulunamadı");}else if(FOLDER.equals(a)){folder=LinkPolicy.normalizeFolder(Optional.ofNullable(i.getStringExtra("folder")).orElse(""));filter="folders";search.setText("");render();}else if(Intent.ACTION_SEND.equals(a)){String url=LinkPolicy.extract(i.getStringExtra(Intent.EXTRA_TEXT));if(url==null)toast("Paylaşılan metinde ChatGPT bağlantısı yok");else edit(null,url,i.getStringExtra(Intent.EXTRA_SUBJECT));}}
     private void load(){try{JSONArray a=new JSONArray(prefs.getString("entries","[]"));HashSet<String> ids=new HashSet<>();for(int i=0;i<a.length();i++){Entry e=Entry.read(a.getJSONObject(i),true);if(!ids.add(e.id))throw new JSONException("Tekrarlı kimlik");entries.add(e);}}catch(Exception ex){entries.clear();storageReadable=false;}}
     private JSONArray array()throws JSONException{JSONArray a=new JSONArray();for(Entry e:entries)a.put(e.json());return a;}
-    private void persist(){if(!storageReadable){toast("Yerel kayıt korunuyor");return;}try{if(!prefs.edit().putString("entries",array().toString()).commit())toast("Kayıt yazılamadı; yedek al");}catch(Exception ex){toast("Kayıt yazılamadı; yedek al");}}
-    private void menu(){String pref=prefs.getBoolean("preferApp",true)?"Açma tercihi: ChatGPT öncelikli":"Açma tercihi: Android varsayılanı";new AlertDialog.Builder(this).setTitle("Yedek ve ayarlar").setItems(new String[]{"JSON yedek al","JSON yedekten yükle (birleştir)",pref,"Gizlilik ve bağlantılar"},(d,n)->{if(n==0){Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE,"gpt-kisayol-yedek.json");startActivityForResult(i,EXPORT);}else if(n==1){Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");startActivityForResult(i,IMPORT);}else if(n==2){prefs.edit().putBoolean("preferApp",!prefs.getBoolean("preferApp",true)).apply();toast("Açma tercihi değişti");}else new AlertDialog.Builder(this).setTitle("Gizlilik").setMessage("Bağlantılar cihazda tutulur. Hesap şifresi, API anahtarı veya internet izni istenmez. ChatGPT'nin bağlantıları açma desteği cihaz ve oturuma bağlıdır. JSON yedeğini yalnız güvendiğin yerde sakla.").setPositiveButton("Tamam",null).show();}).show();}
+    private void persist(){
+        if(!storageReadable){toast("Yerel kayıt korunuyor");return;}
+        try{
+            JSONArray data=array();
+            JSONObject next=CloudSync.capture(syncState,data,syncDevice);
+            if(!prefs.edit().putString("entries",data.toString()).putString("syncRecords",next.toString()).commit())throw new IOException("Kayıt yazılamadı");
+            syncState=next;syncPending=true;queueSync(1000);
+        }catch(Exception ex){toast("Kayıt yazılamadı; yedek al");}
+    }
+    private void initSync(){
+        syncDevice=CloudSync.device(prefs);
+        try{syncState=CloudSync.load(prefs);if(storageReadable)syncState=CloudSync.capture(syncState,array(),syncDevice);}
+        catch(Exception ex){storageReadable=false;syncStatus="Yerel senkronizasyon kaydı okunamadı";return;}
+        try{syncConfig=SyncSecrets.read(prefs);if(syncConfig!=null)syncStatus="Senkronizasyon etkin · bağlanıyor";}
+        catch(Exception ex){syncStatus="Senkronizasyon ayarları okunamadı · yeniden kur";}
+    }
+    private void status(String s){syncStatus=s;if(syncLabel!=null)syncLabel.setText(s);}
+    private void queueSync(long delay){syncHandler.removeCallbacks(syncTick);if(foreground&&syncConfig!=null&&!destroyed)syncHandler.postDelayed(syncTick,delay);}
+    private void startSync(boolean manual){
+        if(syncConfig==null||!storageReadable){if(manual)toast("Önce senkronizasyonu ayarla");return;}
+        if(syncBusy){syncPending=true;return;}
+        try{
+            final CloudSync.Config cfg=syncConfig;final JSONObject snapshot=CloudSync.copy(syncState);final int epoch=syncEpoch;
+            syncBusy=true;syncPending=false;status("Senkronize ediliyor…");
+            syncWorker.execute(()->{
+                JSONObject result=null;String error=null;
+                try{result=CloudSync.sync(cfg,snapshot);}catch(Exception ex){error=ex.getMessage();if(error==null)error="Bağlantı kurulamadı";}
+                final JSONObject remote=result;final String failure=error;
+                syncHandler.post(()->{
+                    syncBusy=false;if(destroyed)return;if(epoch!=syncEpoch){queueSync(0);return;}
+                    if(failure!=null){status("Senkronizasyon hatası · "+failure);if(manual)toast(failure);queueSync(30000);return;}
+                    try{
+                        JSONObject combined=CloudSync.merge(syncState,remote);boolean pending=!CloudSync.equal(combined,remote);
+                        applySynced(combined);
+                        status("Senkronize · "+new java.text.SimpleDateFormat("HH:mm:ss",TR).format(new Date()));
+                        if(manual)toast("Senkronizasyon tamamlandı");
+                        queueSync(pending||syncPending?1000:30000);
+                    }catch(Exception ex){status("Senkronizasyon verisi kaydedilemedi");queueSync(30000);}
+                });
+            });
+        }catch(Exception ex){syncBusy=false;status("Senkronizasyon başlatılamadı");queueSync(30000);}
+    }
+    private void applySynced(JSONObject state)throws Exception{
+        JSONArray a=CloudSync.live(state);ArrayList<Entry> parsed=new ArrayList<>();HashSet<String> ids=new HashSet<>();
+        for(int i=0;i<a.length();i++){Entry e=Entry.read(a.getJSONObject(i),true);if(!ids.add(e.id))throw new JSONException("Tekrarlı kayıt");parsed.add(e);}
+        if(!prefs.edit().putString("entries",a.toString()).putString("syncRecords",state.toString()).commit())throw new IOException("Kayıt yazılamadı");
+        HashMap<String,Entry> existing=new HashMap<>();for(Entry e:entries)existing.put(e.id,e);
+        entries.clear();
+        for(Entry n:parsed){Entry e=existing.remove(n.id);if(e==null)e=n;else{e.name=n.name;e.url=n.url;e.kind=n.kind;e.folder=n.folder;e.symbol=n.symbol;e.fav=n.fav;e.last=n.last;}entries.add(e);}
+        syncState=state;
+        try{ShortcutManager sm=getSystemService(ShortcutManager.class);if(!existing.isEmpty())sm.disableShortcuts(new ArrayList<>(existing.keySet()),"Kısayol silindi");}catch(Exception ignored){}
+        for(Entry e:entries)refreshPin(e);render();
+    }
+    private void syncMenu(){
+        if(syncConfig==null){setupSync();return;}
+        new AlertDialog.Builder(this).setTitle("Cihazlar arası senkronizasyon").setItems(new String[]{"Şimdi senkronize et","Bağlantıyı düzenle","Senkronizasyonu kapat"},(d,n)->{
+            if(n==0)startSync(true);else if(n==1)setupSync();else new AlertDialog.Builder(this).setTitle("Senkronizasyon kapatılsın mı?").setMessage("Yerel kayıtlar ve uzak şifreli kasa korunur.").setNegativeButton("Vazgeç",null).setPositiveButton("Kapat",(x,y)->{prefs.edit().remove("syncConfig").commit();syncConfig=null;syncEpoch++;syncHandler.removeCallbacks(syncTick);status("Senkronizasyon kapalı");}).show();
+        }).show();
+    }
+    private void setupSync(){
+        LinearLayout l=col();l.setPadding(dp(20),dp(10),dp(20),dp(5));ScrollView scroll=new ScrollView(this);scroll.addView(l);
+        l.addView(label("Ayrı ve gizli bir GitHub deposu oluştur (README ile başlat). Yalnız bu depoya Contents: Read and write izni olan fine-grained token kullan. Aynı depo ve kasa parolasını her cihazda gir. Mevcut kayıtlar birleşir.",13,muted,false));
+        EditText r=field(l,"Gizli depo (kullanıcı/depo)",syncConfig==null?"":syncConfig.repo,"kullanici/gpt-kisayol-sync",200);
+        EditText t=field(l,"GitHub erişim anahtarı",syncConfig==null?"":syncConfig.token,"Fine-grained PAT",512);
+        EditText p=field(l,"Kasa parolası (en az 12 karakter)",syncConfig==null?"":syncConfig.password,"Her cihazda aynı güçlü parola",256);
+        t.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);p.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        l.addView(label("Bağlantılar gönderilmeden önce AES-GCM ile şifrelenir. Anahtar ve parola Android Keystore ile korunur. Uzak depoyu herkese açık yapma.",12,muted,false));
+        AlertDialog d=new AlertDialog.Builder(this).setTitle("Senkronizasyon kurulumu").setView(scroll).setNegativeButton("Vazgeç",null).setPositiveButton("Bağlan",null).create();d.show();
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            CloudSync.Config c=new CloudSync.Config(r.getText().toString(),t.getText().toString(),p.getText().toString());
+            if(!c.valid()){toast("Depo, erişim anahtarı ve en az 12 karakterlik parola gerekli");return;}
+            try{SyncSecrets.save(prefs,c);syncConfig=c;syncEpoch++;status("Senkronizasyon etkin · bağlanıyor");d.dismiss();queueSync(0);}catch(Exception ex){toast("Güvenli ayar kaydedilemedi");}
+        });
+    }
+    private void menu(){String pref=prefs.getBoolean("preferApp",true)?"Açma tercihi: ChatGPT öncelikli":"Açma tercihi: Android varsayılanı";new AlertDialog.Builder(this).setTitle("Yedek ve ayarlar").setItems(new String[]{"JSON yedek al","JSON yedekten yükle (birleştir)",pref,"Gizlilik ve bağlantılar","Cihazlar arası senkronizasyon"},(d,n)->{if(n==0){Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE,"gpt-kisayol-yedek.json");startActivityForResult(i,EXPORT);}else if(n==1){Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");startActivityForResult(i,IMPORT);}else if(n==2){prefs.edit().putBoolean("preferApp",!prefs.getBoolean("preferApp",true)).apply();toast("Açma tercihi değişti");}else if(n==4)syncMenu();else new AlertDialog.Builder(this).setTitle("Gizlilik").setMessage("Bağlantılar cihazda tutulur; isteğe bağlı senkronizasyonda yalnızca seçtiğin gizli GitHub deposuna şifreli kasa gönderilir. ChatGPT hesabı şifresi veya API anahtarı istenmez. JSON yedeğini yalnız güvendiğin yerde sakla.").setPositiveButton("Tamam",null).show();}).show();}
     @Override protected void onActivityResult(int req,int result,Intent data){super.onActivityResult(req,result,data);if(result!=RESULT_OK||data==null||data.getData()==null)return;Uri uri=data.getData();try{if(req==EXPORT){if(!storageReadable)throw new IOException("Yerel kayıt okunamadı");try(OutputStream out=getContentResolver().openOutputStream(uri,"wt")){if(out==null)throw new IOException("Dosya açılamadı");out.write(new JSONObject().put("version",1).put("shortcuts",array()).toString(2).getBytes(StandardCharsets.UTF_8));}toast("Yedek kaydedildi");}else if(req==IMPORT){byte[] bytes;try(InputStream in=getContentResolver().openInputStream(uri);ByteArrayOutputStream out=new ByteArrayOutputStream()){if(in==null)throw new IOException("Dosya açılamadı");byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1){out.write(b,0,n);if(out.size()>5_000_000)throw new IOException("Yedek çok büyük");}bytes=out.toByteArray();}JSONObject obj=new JSONObject(new String(bytes,StandardCharsets.UTF_8));if(obj.getInt("version")!=1)throw new JSONException("Desteklenmeyen yedek");JSONArray a=obj.getJSONArray("shortcuts");ArrayList<Entry> imported=new ArrayList<>();for(int j=0;j<a.length();j++)imported.add(Entry.read(a.getJSONObject(j),false));if(!storageReadable){new AlertDialog.Builder(this).setTitle("Bozuk kaydın üzerine yazılsın mı?").setMessage("Yedekteki kayıtlar geri yüklenir.").setNegativeButton("Vazgeç",null).setPositiveButton("Geri yükle",(d,n)->{storageReadable=true;merge(imported);}).show();}else merge(imported);}}catch(Exception ex){toast("Dosya işlemi başarısız: "+ex.getMessage());}}
     private void merge(List<Entry> imported){int n=0;for(Entry e:imported){boolean duplicate=false;for(Entry old:entries)if(old.name.equals(e.name)&&old.url.equals(e.url)&&old.folder.equals(e.folder)){duplicate=true;break;}if(!duplicate){entries.add(e);n++;}}persist();filter="all";folder="";search.setText("");render();toast(n+" yeni kısayol eklendi");}
 }

@@ -1,4 +1,4 @@
-# GPT Kısayol — Android 1.0
+# GPT Kısayol — Android 1.1
 
 ChatGPT projelerini, sohbetlerini ve kişisel klasörlerini tek dokunuşla açmak için bağımsız, yerel Android uygulaması. OpenAI'nin resmî bir uygulaması değildir.
 
@@ -33,7 +33,18 @@ Aç düğmesi kaydı açar; Sabitle düğmesi Android ana ekran onayı ister. Kl
 
 ## Gizlilik ve sınırlamalar
 
-Uygulamanın internet izni yoktur; yalnızca bağlantıları başka uygulamalarda açar. Hesap şifresi, oturum çerezi ve API anahtarı toplamaz. Kayıtlar uygulamanın özel SharedPreferences alanındadır; JSON dışa aktarma şifreli değildir.
+Uygulama, isteğe bağlı şifreli senkronizasyon için internet izni kullanır. Hesap şifresi, oturum çerezi ve API anahtarı toplamaz. Kayıtlar uygulamanın özel SharedPreferences alanındadır; JSON dışa aktarma şifreli değildir.
 ChatGPT hesabındaki tüm sohbet ve projeler otomatik listelenmez. ChatGPT Android uygulamasının belirli sohbet/proje URL'sini doğrudan açması Android bağlantı ayarlarına bağlıdır.
-Ana ekran kısayolları yalnızca destekleyen launcher'larda çalışır. Yedekten yeniden eklenen kayıtların kimlikleri yenilenir. Boş klasör oluşturma, widget ve cihazlar arası senkronizasyon yoktur.
+Ana ekran kısayolları yalnızca destekleyen launcher'larda çalışır. Yedekten yeniden eklenen kayıtların kimlikleri yenilenir. Boş klasör oluşturma ve widget yoktur.
 Kaynak kodu Android SDK olmadan hazırlanmıştır; ilk gerçek Android derlemesi GitHub Actions üzerinden yapılacaktır.
+
+## Telefon / tablet senkronizasyonu (1.1)
+
+1. GitHub'da ayrı bir **Private** depo oluştur ve README ile başlat. Uygulamanın herkese açık kaynak kodu deposunu kullanma.
+2. https://github.com/settings/personal-access-tokens/new adresinden fine-grained PAT oluştur; Repository access: yalnızca bu gizli depo; Repository permissions > Contents: Read and write. Token'ı kimseye gönderme.
+3. İki cihazda GPT Kısayol > Yedek / Ayarlar > Cihazlar arası senkronizasyon. Aynı depo ve güçlü kasa parolası; cihaz başına ayrı token kullanılabilir.
+4. Bağlan. Uygulama açıkken yaklaşık 30 saniyede bir, açılışta ve yerel değişikliklerden sonra senkronize olur. İstersen "Şimdi senkronize et" kullan.
+
+Şifreli kasa AES-256-GCM, rastgele IV/tuz ve PBKDF2-HMAC-SHA256 (210.000 iterasyon) kullanır. Yerel erişim bilgileri Android Keystore ile şifrelenir. Uzak depo gizli değilse işlem reddedilir. Kayıtlar sabit kimlikle birleştirilir; aynı kayıttaki eşzamanlı değişiklikler son mantıksal zaman damgasıyla çözülür. Silmeler tombstone olarak tutulur. GitHub içerik SHA kontrolü eşzamanlı yazmalarda yeniden deneme sağlar. GitHub sürüm geçmişinde şifreli eski sürümler kalabilir. Parola unutulursa buluttaki kasa kurtarılamaz. Kasa boyutu yaklaşık 700 KB ile sınırlıdır. Yerel kayıtlar internetsiz kullanılabilir. Android ana ekran simgeleri her cihazda ayrıca sabitlenir. Arka planda sürekli senkronizasyon yapılmaz. Cihazlar arası gerçek uçtan uca test henüz yapılmadı.
+
+Güncellemeden önce JSON yedeği al; debug APK imzası değişmişse eski sürümü kaldırıp yeni sürümü kurman gerekebilir. Silme işleminden önce yedeğini doğrula.
