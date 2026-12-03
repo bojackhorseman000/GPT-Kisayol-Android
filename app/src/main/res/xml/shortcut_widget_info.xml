@@ -1,0 +1,7 @@
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+ android:minWidth="110dp" android:minHeight="120dp" android:minResizeWidth="110dp" android:minResizeHeight="120dp"
+ android:targetCellWidth="3" android:targetCellHeight="3" android:resizeMode="horizontal|vertical"
+ android:widgetCategory="home_screen" android:updatePeriodMillis="0" android:initialLayout="@layout/shortcut_widget"
+ android:previewLayout="@layout/shortcut_widget" android:previewImage="@drawable/ic_launcher"
+ android:configure="com.gptkisayol.launcher.WidgetConfigActivity" android:widgetFeatures="reconfigurable"
+ android:description="@string/widget_description"/>

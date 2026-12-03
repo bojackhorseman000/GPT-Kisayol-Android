@@ -165,7 +165,7 @@ public final class MainActivity extends Activity {
     private void refreshPin(Entry e){try{ShortcutManager m=getSystemService(ShortcutManager.class);if(m.getPinnedShortcuts().stream().anyMatch(x->x.getId().equals(e.id)))m.updateShortcuts(Collections.singletonList(info(e)));}catch(Exception ignored){}}
     private void pinFolder(String p){String id="folder-"+UUID.nameUUIDFromBytes(p.getBytes(StandardCharsets.UTF_8));String shortName=p.substring(p.lastIndexOf('/')+1);ShortcutInfo i=new ShortcutInfo.Builder(this,id).setShortLabel(shortName).setLongLabel(p).setIcon(Icon.createWithResource(this,R.drawable.ic_launcher)).setIntent(new Intent(this,MainActivity.class).setAction(FOLDER).putExtra("folder",p)).build();requestPin(i);}
     private void requestPin(ShortcutInfo i){try{ShortcutManager m=getSystemService(ShortcutManager.class);if(m!=null&&m.isRequestPinShortcutSupported()){if(m.requestPinShortcut(i,null))toast("Ana ekran onayını ver");else toast("Sabitleme isteği kabul edilmedi");}else toast("Ana ekran uygulaman sabitlemeyi desteklemiyor");}catch(Exception e){toast("Sabitleme başlatılamadı");}}
-    private void handle(Intent i,boolean fresh){if(i==null)return;String a=i.getAction();if(OPEN.equals(a)){String id=i.getStringExtra("id");for(Entry e:entries)if(e.id.equals(id)){if(open(e)&&fresh)finish();return;}toast("Kısayol bulunamadı");}else if(FOLDER.equals(a)){folder=LinkPolicy.normalizeFolder(Optional.ofNullable(i.getStringExtra("folder")).orElse(""));filter="folders";search.setText("");render();}else if(Intent.ACTION_SEND.equals(a)){String url=LinkPolicy.extract(i.getStringExtra(Intent.EXTRA_TEXT));if(url==null)toast("Paylaşılan metinde ChatGPT bağlantısı yok");else edit(null,url,i.getStringExtra(Intent.EXTRA_SUBJECT));}}
+    private void handle(Intent i,boolean fresh){if(i==null)return;String a=i.getAction();if(OPEN.equals(a)){String id=i.getStringExtra("id");for(Entry e:entries)if(e.id.equals(id)){if(open(e)&&fresh)finish();return;}toast("Kısayol bulunamadı");}else if(FOLDER.equals(a)){folder=LinkPolicy.normalizeFolder(Optional.ofNullable(i.getStringExtra("folder")).orElse(""));filter="folders";search.setText("");render();}else if("com.gptkisayol.launcher.WIDGET_LIST".equals(a)){String f=i.getStringExtra("filter");filter=("fav".equals(f)||"recent".equals(f))?f:"all";folder="";search.setText("");render();}else if(Intent.ACTION_SEND.equals(a)){String url=LinkPolicy.extract(i.getStringExtra(Intent.EXTRA_TEXT));if(url==null)toast("Paylaşılan metinde ChatGPT bağlantısı yok");else edit(null,url,i.getStringExtra(Intent.EXTRA_SUBJECT));}}
     private void load(){try{JSONArray a=new JSONArray(prefs.getString("entries","[]"));HashSet<String> ids=new HashSet<>();for(int i=0;i<a.length();i++){Entry e=Entry.read(a.getJSONObject(i),true);if(!ids.add(e.id))throw new JSONException("Tekrarlı kimlik");entries.add(e);}}catch(Exception ex){entries.clear();storageReadable=false;}}
     private JSONArray array()throws JSONException{JSONArray a=new JSONArray();for(Entry e:entries)a.put(e.json());return a;}
     private void persist(){
@@ -174,7 +174,7 @@ public final class MainActivity extends Activity {
             JSONArray data=array();
             JSONObject next=CloudSync.capture(syncState,data,syncDevice);
             if(!prefs.edit().putString("entries",data.toString()).putString("syncRecords",next.toString()).commit())throw new IOException("Kayıt yazılamadı");
-            syncState=next;syncPending=true;queueSync(1000);
+            syncState=next;syncPending=true;ShortcutWidget.refresh(this);queueSync(1000);
         }catch(Exception ex){toast("Kayıt yazılamadı; yedek al");}
     }
     private void initSync(){
@@ -219,7 +219,7 @@ public final class MainActivity extends Activity {
         for(Entry n:parsed){Entry e=existing.remove(n.id);if(e==null)e=n;else{e.name=n.name;e.url=n.url;e.kind=n.kind;e.folder=n.folder;e.symbol=n.symbol;e.fav=n.fav;e.last=n.last;}entries.add(e);}
         syncState=state;
         try{ShortcutManager sm=getSystemService(ShortcutManager.class);if(!existing.isEmpty())sm.disableShortcuts(new ArrayList<>(existing.keySet()),"Kısayol silindi");}catch(Exception ignored){}
-        for(Entry e:entries)refreshPin(e);render();
+        for(Entry e:entries)refreshPin(e);ShortcutWidget.refresh(this);render();
     }
     private void syncMenu(){
         if(syncConfig==null){setupSync();return;}

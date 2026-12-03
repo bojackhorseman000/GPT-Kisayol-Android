@@ -1,4 +1,4 @@
-# GPT Kısayol — Android 1.1
+# GPT Kısayol — Android 1.2
 
 ChatGPT projelerini, sohbetlerini ve kişisel klasörlerini tek dokunuşla açmak için bağımsız, yerel Android uygulaması. OpenAI'nin resmî bir uygulaması değildir.
 
@@ -35,7 +35,7 @@ Aç düğmesi kaydı açar; Sabitle düğmesi Android ana ekran onayı ister. Kl
 
 Uygulama, isteğe bağlı şifreli senkronizasyon için internet izni kullanır. Hesap şifresi, oturum çerezi ve API anahtarı toplamaz. Kayıtlar uygulamanın özel SharedPreferences alanındadır; JSON dışa aktarma şifreli değildir.
 ChatGPT hesabındaki tüm sohbet ve projeler otomatik listelenmez. ChatGPT Android uygulamasının belirli sohbet/proje URL'sini doğrudan açması Android bağlantı ayarlarına bağlıdır.
-Ana ekran kısayolları yalnızca destekleyen launcher'larda çalışır. Yedekten yeniden eklenen kayıtların kimlikleri yenilenir. Boş klasör oluşturma ve widget yoktur.
+Ana ekran kısayolları yalnızca destekleyen launcher'larda çalışır. Yedekten yeniden eklenen kayıtların kimlikleri yenilenir. Boş klasör oluşturma henüz yoktur.
 Kaynak kodu Android SDK olmadan hazırlanmıştır; ilk gerçek Android derlemesi GitHub Actions üzerinden yapılacaktır.
 
 ## Telefon / tablet senkronizasyonu (1.1)
@@ -48,3 +48,7 @@ Kaynak kodu Android SDK olmadan hazırlanmıştır; ilk gerçek Android derlemes
 Şifreli kasa AES-256-GCM, rastgele IV/tuz ve PBKDF2-HMAC-SHA256 (210.000 iterasyon) kullanır. Yerel erişim bilgileri Android Keystore ile şifrelenir. Uzak depo gizli değilse işlem reddedilir. Kayıtlar sabit kimlikle birleştirilir; aynı kayıttaki eşzamanlı değişiklikler son mantıksal zaman damgasıyla çözülür. Silmeler tombstone olarak tutulur. GitHub içerik SHA kontrolü eşzamanlı yazmalarda yeniden deneme sağlar. GitHub sürüm geçmişinde şifreli eski sürümler kalabilir. Parola unutulursa buluttaki kasa kurtarılamaz. Kasa boyutu yaklaşık 700 KB ile sınırlıdır. Yerel kayıtlar internetsiz kullanılabilir. Android ana ekran simgeleri her cihazda ayrıca sabitlenir. Arka planda sürekli senkronizasyon yapılmaz. Cihazlar arası gerçek uçtan uca test henüz yapılmadı.
 
 Güncellemeden önce JSON yedeği al; debug APK imzası değişmişse eski sürümü kaldırıp yeni sürümü kurman gerekebilir. Silme işleminden önce yedeğini doğrula.
+
+## Ana ekran widget'ı (1.2)
+
+Android ana ekranına uzun bas > Widget'lar > GPT Kısayol – Hızlı erişim. Favoriler, son açılanlar, tüm kayıtlar veya belirli klasör ve alt klasörlerini seç. Her widget bağımsız ayarlanır. Sağ üstteki dişli ile görünüm değiştirilebilir; widget yeniden boyutlandırılabilir. Başlığa dokunarak ilgili uygulama görünümü, satıra dokunarak sohbet/proje açılır. Widget en fazla 10 kayıt gösterir; kalanları başlığa dokunarak aç. Kayıt değişiklikleri ve başarılı senkronizasyon sonrası widget güncellenir. Widget kendi başına arka plan bulut senkronizasyonu başlatmaz. Widget ayarları ve ana ekran yerleşimleri cihaz bazındadır. Fiziksel cihaz ve launcher testleri henüz yapılmadı.
